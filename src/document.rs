@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 
-use crate::model::{Align, BoxStyle, Corner, EdgeStyle};
+use crate::model::{Align, BoxStyle, Corner, EdgeStyle, INK};
 
 pub type Rgb = (u8, u8, u8);
 
@@ -1258,7 +1258,7 @@ impl Document {
             vec![Group {
                 id: "g0".to_string(),
                 label: String::new(),
-                color: (76, 142, 248),
+                color: INK,
             }],
             vec![Layer {
                 name: String::new(),
@@ -1891,6 +1891,19 @@ mod tests {
         assert!(d.series().is_empty(), "自环不进线路");
         // The same self-loop again is still a duplicate
         assert!(d.add_edge(&id, &id, &g, Dir::Forward).is_err());
+    }
+
+    /// Linking two plain nodes must not paint them: the fresh document's group is structural,
+    /// so boxes and edges stay on the default ink
+    #[test]
+    fn scratch_edges_and_their_boxes_stay_white() {
+        let mut d = Document::scratch();
+        let b2 = d.add_box("b", (0, 2), BoxStyle::None).unwrap();
+        let (a, b) = (d.boxes[0].id.clone(), d.boxes[b2].id.clone());
+        d.add_edge(&a, &b, "g0", Dir::Forward).unwrap();
+        assert_eq!(d.box_color(0), Some(INK));
+        assert_eq!(d.box_color(b2), Some(INK));
+        assert_eq!(d.edge_color(0), INK);
     }
 
     #[test]

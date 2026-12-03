@@ -76,6 +76,10 @@ Key points:
   `edge.bg` the **line background** (only on cells the edge passes through). `text.bg` / `edge.bg`
   are optional (old files without the key still load) and accept `null`. `text.align` is
   `left|center|right`; the left/right padding is only visible when the box is wider than the text.
+- Group colour comes from `groups[].color` and paints the edges in that group plus the boxes they
+  touch. A document always has at least one group; a group **without a label** is structural
+  (edges need a group to join) and takes the default ink, so linking two plain nodes leaves them
+  white. Labelled groups keep their colour.
 - `edge.dir` is four-state `none|forward|back|both` (no longer just directed/undirected);
   `edge.corner` is `rounded|sharp`. Defaults are `forward` and `rounded`.
 - `edge.head` picks that edge's arrowhead glyphs: `auto`, `ascii` (`^ v < >`), `arrows`

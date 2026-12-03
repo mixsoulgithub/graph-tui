@@ -395,6 +395,10 @@ impl Node {
     }
 }
 
+/// Ink of a group without a label: such a group is structural (it exists so edges have a group
+/// to join), so it must not paint anything; a plain graph stays white
+pub const INK: (u8, u8, u8) = (0xf6, 0xf8, 0xfc);
+
 /// Handed out in this order when no colour is given
 pub const PALETTE: [(u8, u8, u8); 12] = [
     (0x4c, 0x8e, 0xf8),
@@ -465,7 +469,13 @@ impl Builder {
         if let Some(i) = self.groups.iter().position(|g| g.label == label) {
             return i;
         }
-        let color = color.unwrap_or(PALETTE[self.groups.len() % PALETTE.len()]);
+        let color = color.unwrap_or_else(|| {
+            if label.is_empty() {
+                INK
+            } else {
+                PALETTE[self.groups.len() % PALETTE.len()]
+            }
+        });
         self.groups.push(Group { label, color });
         self.groups.len() - 1
     }

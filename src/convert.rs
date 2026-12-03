@@ -16,7 +16,7 @@ use std::collections::HashSet;
 use crate::document::{
     Box as DocBox, DocEdge, Document, Group as DocGroup, Layer, Rgb, Text, ViewState,
 };
-use crate::model::{Align, BoxStyle, Corner, Graph, PALETTE};
+use crate::model::{Align, BoxStyle, Corner, Graph, INK};
 use crate::scene::nominal_for;
 
 /// Forced ports at both ends of an edge (from, to); None = auto
@@ -297,7 +297,7 @@ fn build_doc(
         groups.push(DocGroup {
             id: "g0".to_string(),
             label: String::new(),
-            color: PALETTE[0],
+            color: INK,
         });
     }
     // Edges without a group name (and edges whose group index is out of range) fall back to the
@@ -1004,7 +1004,7 @@ mod tests {
             vec![DocGroup {
                 id: "g0".into(),
                 label: String::new(),
-                color: PALETTE[0],
+                color: INK,
             }],
             vec![Layer {
                 name: String::new(),

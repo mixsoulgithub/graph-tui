@@ -912,7 +912,7 @@ fn color_of(attrs: &Attrs) -> Option<(u8, u8, u8)> {
 #[allow(clippy::field_reassign_with_default)]
 mod tests {
     use super::*;
-    use crate::model::{BoxStyle, EdgeStyle, PALETTE};
+    use crate::model::{BoxStyle, EdgeStyle, INK};
 
     #[test]
     fn rejects_control_characters_in_labels() {
@@ -961,10 +961,14 @@ mod tests {
         assert_eq!(g.nodes[0].pos, None);
     }
 
+    /// A graph that declares no colours stays monochrome: the structural, unnamed group carries
+    /// the default ink, named groups take the palette
     #[test]
-    fn edge_without_color_gets_palette_color() {
+    fn edge_without_color_stays_on_the_ink() {
         let g = parse("graph g { \"甲\"; \"乙\"; \"甲\" -- \"乙\"; }").unwrap();
-        assert_eq!(g.groups[g.edges[0].group].color, PALETTE[0]);
+        assert!(g.groups[g.edges[0].group].label.is_empty());
+        assert_eq!(g.groups[g.edges[0].group].color, INK);
+        assert_eq!(g.edge_color(&g.edges[0]), INK);
     }
 
     #[test]
