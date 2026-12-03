@@ -4,6 +4,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), version
 [semantic versioning](https://semver.org/spec/v2.0.0.html). The `.gtui` format version
 (`"version"`, 11 now) and the crate version are independent; see "Version numbers" in the README.
 
+## [0.22.0] - 2026-12-04
+
+### Changed
+
+- guard unsaved changes, add the vim-style write/quit verbs (quit)
+
+### Fixed
+
+- an unnamed group takes the default ink (colour)
+
 ## [0.21.0] - 2026-11-24
 
 ### Changed
@@ -982,6 +992,7 @@ First release.
 - No per-graph `.cfg` override layer: startup state comes from the command line (`--layout` /
   `--at` ...) or from the document's own `view`.
 
+[0.22.0]: https://github.com/mixsoulgithub/graph-tui/releases/tag/v0.22.0
 [0.21.0]: https://github.com/mixsoulgithub/graph-tui/releases/tag/v0.21.0
 [0.20.0]: https://github.com/mixsoulgithub/graph-tui/releases/tag/v0.20.0
 [0.19.0]: https://github.com/mixsoulgithub/graph-tui/releases/tag/v0.19.0
