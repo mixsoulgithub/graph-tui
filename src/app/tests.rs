@@ -2578,7 +2578,8 @@ fn port_menu_sets_both_sides() {
     assert_eq!(app.doc.edges[e].to_side, None);
 }
 
-/// c: colour menu = auto + 12 colours, the current value marked with *; stroke colour only
+/// c: colour menu = the configured colours + custom… + auto, the current value marked with *;
+/// stroke colour only
 #[test]
 fn c_colour_menu_sets_stroke_colour() {
     let mut app = app_with_links(row_document(2));
@@ -2586,15 +2587,19 @@ fn c_colour_menu_sets_stroke_colour() {
     app.handle(key(KeyCode::Char('c')));
     let menu = app.view.menu.clone().expect("该开颜色菜单");
     let items = menu.level().to_vec();
-    assert_eq!(items.len(), 13, "auto + 12 色");
-    assert_eq!(items[0].title, "auto");
-    assert!(items[0].checked, "还没设过颜色,auto 该打 *");
+    assert_eq!(items.len(), 9, "7 色 + custom… + auto");
+    assert_eq!(items[0].title, "01 #ffffff");
+    assert_eq!(items[6].title, "07 #f0e442");
+    assert!(
+        matches!(items[7].action, MenuAction::Input(_)),
+        "custom… 是输入动作"
+    );
+    assert_eq!(items[8].title, "auto");
+    assert!(items[8].checked, "还没设过颜色,auto 该打 *");
     app.handle(key(KeyCode::Esc));
-    // Set a colour and a fill, then check the marker
-    app.cmd_apply("nodecolor #ef4b4b");
+    // Set a colour from the list, then check the marker sits on it
+    app.cmd_apply("nodecolor #4c8ef8");
     app.cmd_apply("fill #22b46a");
-    app.handle(key(KeyCode::Char('c')));
-    // Open again: the current value is in the palette now
     app.handle(key(KeyCode::Char('c')));
     let menu = app.view.menu.clone().expect("再开");
     let hit = menu
@@ -2602,12 +2607,185 @@ fn c_colour_menu_sets_stroke_colour() {
         .iter()
         .position(|i| i.checked)
         .expect("该有打 * 的项");
-    assert_eq!(hit, 2, "12 色里第二个 #ef4b4b");
-    // Pick the third colour (index 3) and press Enter: only the stroke colour changes
-    app.handle(key(KeyCode::Char('j')));
+    assert_eq!(hit, 5, "第 6 项 #4c8ef8");
+    // Pick another colour (index 3) and press Enter: only the stroke colour changes
+    let want = crate::keys::DEFAULT_MENU_COLORS[3];
+    app.handle(key(KeyCode::Char('c')));
+    app.view.menu.as_mut().unwrap().sel = 3;
     app.handle(key(KeyCode::Enter));
-    assert_eq!(app.doc.boxes[0].color, Some((0x22, 0xb4, 0x6a)), "边框色");
+    assert_eq!(app.doc.boxes[0].color, Some(want), "边框色");
     assert_eq!(app.doc.boxes[0].fill, Some((0x22, 0xb4, 0x6a)), "填充不变");
+}
+
+/// `[prefs] menu_colors` decides the rows: numbering starts at 01, then custom…, then auto;
+/// an empty list leaves only custom… and auto
+#[test]
+fn menu_colours_come_from_the_config() {
+    let mut opts = zh_opts();
+    opts.menu_colors = Some(vec![(1, 2, 3), (0x0a, 0x14, 0x1e)]);
+    let mut app = App::new(row_document(2), opts).expect("开局");
+    app.area = Rect::new(0, 0, 80, 24);
+    let mut buf = ratatui::buffer::Buffer::empty(app.area);
+    app.draw(&mut buf, app.area);
+    app.jump_to(0);
+    app.handle(key(KeyCode::Char('c')));
+    let items = app.view.menu.clone().unwrap().level().to_vec();
+    assert_eq!(items.len(), 4, "2 色 + custom + auto");
+    assert_eq!(items[0].title, "01 #010203");
+    assert_eq!(items[1].title, "02 #0a141e");
+    assert!(matches!(items[2].action, MenuAction::Input(_)));
+    assert_eq!(items[3].title, "auto");
+    app.menu_cancel();
+
+    let mut opts = zh_opts();
+    opts.menu_colors = Some(Vec::new());
+    let mut app = App::new(row_document(2), opts).expect("开局");
+    app.area = Rect::new(0, 0, 80, 24);
+    let mut buf = ratatui::buffer::Buffer::empty(app.area);
+    app.draw(&mut buf, app.area);
+    app.jump_to(0);
+    app.handle(key(KeyCode::Char('c')));
+    let items = app.view.menu.clone().unwrap().level().to_vec();
+    assert_eq!(items.len(), 2, "空列表只剩 custom 和 auto");
+    assert!(matches!(items[0].action, MenuAction::Input(_)));
+    assert_eq!(items[1].title, "auto");
+}
+
+/// `custom…` opens the bottom line: a valid value previews as soon as it is typed (no undo),
+/// Enter commits exactly one step, an invalid Enter keeps the line open
+#[test]
+fn custom_colour_previews_as_you_type_and_commits_once() {
+    let mut app = App::new(row_document(2), zh_opts()).expect("开局");
+    app.area = Rect::new(0, 0, 80, 24);
+    let mut buf = ratatui::buffer::Buffer::empty(app.area);
+    app.draw(&mut buf, app.area);
+    app.jump_to(0);
+    let undo0 = app.undo.counts().0;
+    app.handle(key(KeyCode::Char('c')));
+    let n = app.menu_colors.len();
+    app.view.menu.as_mut().unwrap().sel = n; // custom…
+    app.menu_preview();
+    assert_eq!(app.doc.boxes[0].color, None, "选 custom… 不改颜色");
+    app.menu_choose();
+    assert!(app.view.menu.is_none(), "菜单关了");
+    match &app.view.prompt {
+        Some((Prompt::Colour(v), t)) => {
+            assert_eq!(v, "nodecolor");
+            assert!(t.is_empty(), "不预填当前颜色");
+        }
+        other => panic!("该开颜色输入行:{other:?}"),
+    }
+    // Typing an invalid prefix changes nothing
+    for c in "ff0".chars() {
+        app.handle(key(KeyCode::Char(c)));
+    }
+    assert_eq!(app.doc.boxes[0].color, None);
+    assert_eq!(app.undo.counts().0, undo0, "预览不压撤销");
+    // The sixth hex digit makes it valid: preview at once, the line stays open
+    for c in "00f".chars() {
+        app.handle(key(KeyCode::Char(c)));
+    }
+    assert_eq!(
+        app.doc.boxes[0].color,
+        Some((0xff, 0x00, 0x0f)),
+        "合法即预览"
+    );
+    assert!(app.view.prompt.is_some(), "输入行不关");
+    // A seventh digit makes it invalid: back to the menu-open picture
+    app.handle(key(KeyCode::Char('0')));
+    assert_eq!(app.doc.boxes[0].color, None, "非法恢复原色");
+    assert_eq!(app.undo.counts().0, undo0);
+    // Backspace returns to a valid value
+    app.handle(key(KeyCode::Backspace));
+    assert_eq!(app.doc.boxes[0].color, Some((0xff, 0x00, 0x0f)));
+    // Enter commits one step
+    app.handle(key(KeyCode::Enter));
+    assert!(app.view.prompt.is_none());
+    assert_eq!(app.doc.boxes[0].color, Some((0xff, 0x00, 0x0f)));
+    assert_eq!(app.undo.counts().0, undo0 + 1, "只有 Enter 算一步");
+    // Invalid Enter: the line stays, the error is reported, no undo step
+    let undo1 = app.undo.counts().0;
+    app.handle(key(KeyCode::Char('c')));
+    app.view.menu.as_mut().unwrap().sel = n;
+    app.menu_choose();
+    for c in "zz".chars() {
+        app.handle(key(KeyCode::Char(c)));
+    }
+    app.handle(key(KeyCode::Enter));
+    assert!(app.view.prompt.is_some(), "非法 Enter 不关输入行");
+    assert_eq!(app.doc.boxes[0].color, Some((0xff, 0x00, 0x0f)), "颜色不动");
+    let note = app.view.note.clone().unwrap_or_default();
+    assert!(note.contains("#rrggbb"), "{note}");
+    assert_eq!(app.undo.counts().0, undo1);
+    // Esc restores and closes
+    app.handle(key(KeyCode::Esc));
+    assert!(app.view.prompt.is_none());
+    assert_eq!(app.doc.boxes[0].color, Some((0xff, 0x00, 0x0f)));
+    assert_eq!(app.undo.counts().0, undo1);
+    // custom… is an action, not a colour: it is not remembered, so the next menu does not
+    // land on it
+    app.handle(key(KeyCode::Char('c')));
+    let m = app.view.menu.clone().expect("菜单该开");
+    assert!(
+        !matches!(m.level()[m.sel].action, MenuAction::Input(_)),
+        "下次打开不落在 custom… 上"
+    );
+    app.menu_cancel();
+}
+
+/// A custom colour on a block selection is still one undo step for all of them
+#[test]
+fn custom_colour_on_a_selection_is_one_step() {
+    let mut app = app_with_links(row_document(3));
+    app.area = Rect::new(0, 0, 80, 24);
+    let mut buf = ratatui::buffer::Buffer::empty(app.area);
+    app.draw(&mut buf, app.area);
+    app.view.cursor = (0, 0);
+    app.handle(key(KeyCode::Char('v')));
+    app.view.cursor = (13, 2);
+    app.handle(key(KeyCode::Enter));
+    app.jump_to(0);
+    let undo0 = app.undo.counts().0;
+    app.handle(key(KeyCode::Char('c')));
+    let n = app.menu_colors.len();
+    app.view.menu.as_mut().unwrap().sel = n;
+    app.menu_choose();
+    for c in "112233".chars() {
+        app.handle(key(KeyCode::Char(c)));
+    }
+    app.handle(key(KeyCode::Enter));
+    let boxes = app.targets().boxes;
+    assert!(boxes.len() > 1, "多选该有多个框:{boxes:?}");
+    for i in boxes {
+        assert_eq!(app.doc.boxes[i].color, Some((0x11, 0x22, 0x33)));
+    }
+    assert_eq!(app.undo.counts().0, undo0 + 1, "一次撤销");
+}
+
+/// Fill and text-background menus end with `none`, never `auto`
+#[test]
+fn background_menus_end_with_none() {
+    let mut app = App::new(sample_document(), zh_opts()).expect("开局");
+    app.area = Rect::new(0, 0, 80, 24);
+    let mut buf = ratatui::buffer::Buffer::empty(app.area);
+    app.draw(&mut buf, app.area);
+    app.jump_to(0);
+    app.handle(key(KeyCode::Char('s')));
+    let fill = app
+        .view
+        .menu
+        .as_ref()
+        .unwrap()
+        .level()
+        .iter()
+        .position(|i| i.title == "填充")
+        .expect("该有填充");
+    app.view.menu.as_mut().unwrap().sel = fill;
+    app.menu_choose();
+    let items = app.view.menu.clone().unwrap().level().to_vec();
+    assert_eq!(items.last().unwrap().title, "none");
+    assert!(!items.iter().any(|i| i.title == "auto"));
+    app.menu_cancel();
 }
 
 /// Previews push no undo, Esc restores
@@ -2813,7 +2991,7 @@ fn h_and_l_navigate_menu_levels() {
 fn menu_swatches_and_status_line() {
     let mut app = app_with_links(row_document(2));
     app.jump_to(0);
-    app.cmd_apply("nodecolor #ef4b4b");
+    app.cmd_apply("nodecolor #cd0000");
     app.handle(key(KeyCode::Char('c')));
     let mut buf = ratatui::buffer::Buffer::empty(app.area);
     app.draw(&mut buf, app.area);
@@ -2822,7 +3000,7 @@ fn menu_swatches_and_status_line() {
     for y in 0..app.area.height {
         for x in 0..app.area.width {
             let cell = &buf[(x, y)];
-            if cell.bg == ratatui::style::Color::Rgb(0x22, 0xb4, 0x6a) {
+            if cell.bg == ratatui::style::Color::Rgb(0xcd, 0x00, 0x00) {
                 swatch += 1;
             }
             if cell.symbol() == "*" {
@@ -3832,7 +4010,7 @@ fn menu_remembers_last_colour() {
     app.view.menu.as_mut().unwrap().sel = want;
     let hex = app.view.menu.as_ref().unwrap().level()[want].title.clone();
     app.menu_choose();
-    let c = crate::model::PALETTE[want - 1];
+    let c = crate::keys::DEFAULT_MENU_COLORS[want];
     assert_eq!(app.doc.boxes[i].color, Some(c), "颜色改成了 {hex}");
     // Second time: s enters the colour submenu, same cell, and it is the current value
     app.open_style_menu();
@@ -4951,7 +5129,7 @@ fn menu_preview_and_rollback() {
     app.menu_preview();
     assert_eq!(
         app.doc.boxes[0].color,
-        Some(crate::model::PALETTE[pick - 1]),
+        Some(crate::keys::DEFAULT_MENU_COLORS[pick]),
         "预览该立刻生效"
     );
     assert_eq!(app.undo.counts().0, undo0, "预览不压撤销");
@@ -4975,7 +5153,7 @@ fn menu_preview_and_rollback() {
     app.menu_choose();
     assert_eq!(
         app.doc.boxes[victim].color,
-        Some(crate::model::PALETTE[pick - 1]),
+        Some(crate::keys::DEFAULT_MENU_COLORS[pick]),
         "应用该改掉"
     );
     assert_eq!(app.undo.counts().0, undo0 + 1, "应用才算一步");

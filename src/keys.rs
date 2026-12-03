@@ -591,6 +591,8 @@ pub struct Prefs {
     /// Default text ink: used by text without a colour (auto = follow the
     /// box/edge/default bright colour).
     pub text_color: Option<Option<(u8, u8, u8)>>,
+    /// Colours listed by the style menus (empty = only `custom…` and the tail item).
+    pub menu_colors: Option<Vec<(u8, u8, u8)>>,
     /// Command used to open links (auto = try opener / $OPENER / system default in turn).
     pub opener: Option<String>,
 }
@@ -618,6 +620,44 @@ pub fn parse_hex_color(s: &str) -> Option<(u8, u8, u8)> {
     Some((byte(0)?, byte(2)?, byte(4)?))
 }
 
+/// Colours the style menus list when `[prefs] menu_colors` is absent: white, two greys, then
+/// the primaries and the accent. Order is fixed; the menu always appends `custom…` and the
+/// tail item (`auto` / `none`).
+/// `[prefs] menu_colors`: comma-separated `#rrggbb` entries. Empty means no colours at all;
+/// more than 14 or a duplicate is an error, not something to silently clean up.
+pub fn parse_menu_colors(v: &str) -> Result<Vec<(u8, u8, u8)>, String> {
+    let mut out: Vec<(u8, u8, u8)> = Vec::new();
+    if v.trim().is_empty() {
+        return Ok(out);
+    }
+    for raw in v.split(',') {
+        let item = raw.trim();
+        let Some(c) = item.strip_prefix('#').and_then(parse_hex_color) else {
+            return Err(format!(
+                "menu_colors: #rrggbb entries separated by commas, not {item:?}"
+            ));
+        };
+        if out.contains(&c) {
+            return Err(format!("menu_colors: {item} is listed twice"));
+        }
+        out.push(c);
+        if out.len() > 14 {
+            return Err("menu_colors: at most 14 colours".to_string());
+        }
+    }
+    Ok(out)
+}
+
+pub const DEFAULT_MENU_COLORS: [(u8, u8, u8); 7] = [
+    (0xff, 0xff, 0xff),
+    (0x7f, 0x7f, 0x7f),
+    (0x41, 0x41, 0x41),
+    (0xcd, 0x00, 0x00),
+    (0x00, 0xcd, 0x00),
+    (0x4c, 0x8e, 0xf8),
+    (0xf0, 0xe4, 0x42),
+];
+
 pub const PREFS_KEYS: &[&str] = &[
     "history",
     "lang",
@@ -630,6 +670,7 @@ pub const PREFS_KEYS: &[&str] = &[
     "render",
     "edge_color",
     "text_color",
+    "menu_colors",
     "opener",
 ];
 
@@ -651,7 +692,7 @@ fn strip_comment(line: &str) -> &str {
             || rest
                 .as_bytes()
                 .get(6)
-                .is_some_and(|c| c.is_ascii_whitespace());
+                .is_some_and(|c| c.is_ascii_whitespace() || *c == b',');
         if hex && ends {
             continue; // a colour; keep scanning for a comment
         }
@@ -780,6 +821,9 @@ impl Config {
                     self.prefs.text_color = Some(ink);
                 }
             }
+            "menu_colors" => {
+                self.prefs.menu_colors = Some(parse_menu_colors(v)?);
+            }
             "opener" => {
                 // auto = pick at runtime; anything else is used verbatim as command name/path
                 self.prefs.opener = Some(if v.eq_ignore_ascii_case("auto") {
@@ -886,6 +930,9 @@ margin = 0             # blank cells left around the picture
 render = unicode       # unicode (box drawing) | ascii (plain ASCII, ^ v < > heads)
 edge_color = auto      # auto (group colour) | #rrggbb (one ink)
 text_color = auto      # auto (box/edge colour) | #rrggbb (one ink)
+# Style menus list these in order (0-14 entries; empty = none). They always end with
+# the custom input and the tail item auto/none. Comma-separated, `#rrggbb`, no duplicates.
+menu_colors = #ffffff,#7f7f7f,#414141,#cd0000,#00cd00,#4c8ef8,#f0e442
 
 [links]
 # Links whose scheme you invented. `custom = my-reader` opens a `custom://...`
@@ -1090,6 +1137,68 @@ mod tests {
         assert_eq!(cfg.prefs.history, Some(200));
         // 生成的配置不改变默认语言,并且整份只有英文
         assert_eq!(cfg.prefs.lang, Some(Lang::En));
+        // The colour menu list is printed and reads back unchanged
+        assert_eq!(
+            cfg.prefs.menu_colors.as_deref(),
+            Some(&DEFAULT_MENU_COLORS[..])
+        );
+        assert!(text.contains("menu_colors = #ffffff,#7f7f7f,"));
         assert!(text.is_ascii(), "生成的配置里出现了非 ASCII 字符");
+    }
+
+    /// `menu_colors`: absent = built-in list, empty = no colours, 0-14 entries, no duplicates
+    #[test]
+    fn menu_colors_config() {
+        let cfg = Config::parse("[prefs]\n", "t.ini").unwrap();
+        assert_eq!(cfg.prefs.menu_colors, None, "不写就用内置 7 色");
+        let cfg = Config::parse("[prefs]\nmenu_colors =\n", "t.ini").unwrap();
+        assert_eq!(cfg.prefs.menu_colors, Some(Vec::new()), "空值 = 0 个颜色");
+        let cfg = Config::parse(
+            "[prefs]\nmenu_colors = #FFFFFF, #AbCdEf ,#123456\n",
+            "t.ini",
+        )
+        .unwrap();
+        assert_eq!(
+            cfg.prefs.menu_colors,
+            Some(vec![
+                (0xff, 0xff, 0xff),
+                (0xab, 0xcd, 0xef),
+                (0x12, 0x34, 0x56)
+            ]),
+            "容许逗号后的空格,大小写不敏感"
+        );
+        // 14 ok, 15 too many
+        let fourteen: Vec<String> = (0..14).map(|i| format!("#0000{i:02x}")).collect();
+        let ok = format!("[prefs]\nmenu_colors = {}\n", fourteen.join(","));
+        assert_eq!(
+            Config::parse(&ok, "t.ini")
+                .unwrap()
+                .prefs
+                .menu_colors
+                .map(|v| v.len()),
+            Some(14)
+        );
+        let mut fifteen = fourteen.clone();
+        fifteen.push("#0000ff".into());
+        let err = Config::parse(
+            &format!("[prefs]\nmenu_colors = {}\n", fifteen.join(",")),
+            "t.ini",
+        )
+        .unwrap_err();
+        assert!(err.contains("at most 14"), "{err}");
+        // Duplicates and bad entries are errors, not silently cleaned up
+        let err = Config::parse("[prefs]\nmenu_colors = #ffffff,#FFFFFF\n", "t.ini").unwrap_err();
+        assert!(err.contains("twice"), "{err}");
+        let err = Config::parse("[prefs]\nmenu_colors = #ffffff,red\n", "t.ini").unwrap_err();
+        assert!(err.contains("#rrggbb"), "{err}");
+        let err = Config::parse("[prefs]\nmenu_colors = ffffff\n", "t.ini").unwrap_err();
+        assert!(err.contains("#rrggbb"), "{err}");
+        // A `#` list is not mistaken for an end-of-line comment
+        let cfg = Config::parse(
+            "[prefs]\nmenu_colors = #ffffff,#000000  # two greys\n",
+            "t.ini",
+        )
+        .unwrap();
+        assert_eq!(cfg.prefs.menu_colors.map(|v| v.len()), Some(2));
     }
 }

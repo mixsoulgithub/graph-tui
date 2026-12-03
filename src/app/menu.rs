@@ -26,7 +26,9 @@ impl App {
         }
     }
 
-    /// The row of colours in the menu (with swatches, * on the current value).
+    /// The colour menu level: `[prefs] menu_colors` in order (numbered `NN #rrggbb`), then the
+    /// `custom…` input action, then the tail item (`auto` = drop the element's own colour, or
+    /// `none` = no fill/background).
     pub(super) fn color_items(
         &self,
         prefix: &str,
@@ -35,21 +37,28 @@ impl App {
         current: Option<(u8, u8, u8)>,
         none_when_auto: bool,
     ) -> Vec<MenuItem> {
-        let mut out = vec![
-            MenuItem::new(none_label, MenuAction::Cmd(none_line.to_string()))
-                .checked(none_when_auto),
-        ];
-        for (i, c) in crate::model::PALETTE.iter().enumerate() {
-            let hex = format!("#{:02x}{:02x}{:02x}", c.0, c.1, c.2);
-            out.push(
+        let mut out: Vec<MenuItem> = self
+            .menu_colors
+            .iter()
+            .enumerate()
+            .map(|(i, &c)| {
+                let hex = format!("#{:02x}{:02x}{:02x}", c.0, c.1, c.2);
                 MenuItem::new(
-                    format!("{i:02} {hex}"),
+                    format!("{:02} {hex}", i + 1),
                     MenuAction::Cmd(format!("{prefix} {hex}")),
                 )
-                .swatch(*c)
-                .checked(current == Some(*c)),
-            );
-        }
+                .swatch(c)
+                .checked(current == Some(c))
+            })
+            .collect();
+        out.push(MenuItem::new(
+            self.view.lang.pick("自定义…", "custom…"),
+            MenuAction::Input(prefix.to_string()),
+        ));
+        out.push(
+            MenuItem::new(none_label, MenuAction::Cmd(none_line.to_string()))
+                .checked(none_when_auto),
+        );
         out
     }
 
@@ -548,6 +557,7 @@ impl App {
                 self.previewing = false;
             }
         }
+        // `custom…` is an input action, not a colour: selecting it changes nothing
         // The two Link buttons do not touch the document, so there is no preview
         let path = {
             let mut p = menu.parents.clone();
@@ -561,6 +571,11 @@ impl App {
             self.view.lang.pick_owned(
                 format!("{path}   l 进入 / h 返回 / Enter 应用 / esc 取消"),
                 format!("{path}   l open / h back / Enter apply / esc cancel"),
+            )
+        } else if matches!(item.action, MenuAction::Input(_)) {
+            self.view.lang.pick_owned(
+                format!("{path}   Enter 打开输入行 / h 返回 / esc 取消"),
+                format!("{path}   Enter opens the input line / h back / esc cancels"),
             )
         } else {
             self.view.lang.pick_owned(
@@ -622,6 +637,16 @@ impl App {
                     }
                     _ => self.center_cursor(),
                 }
+            }
+            MenuAction::Input(verb) => {
+                // Back to the menu-open picture, then ask for the colour on the bottom line
+                self.view.menu = None;
+                self.doc = snapshot;
+                self.view.cursor = snapshot_cursor.0;
+                self.view.pick = snapshot_cursor.1;
+                self.refresh_pick();
+                self.view.pick = snapshot_cursor.1;
+                self.open_colour_prompt(&verb);
             }
             MenuAction::Link(ok) => {
                 self.view.menu = None;

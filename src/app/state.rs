@@ -46,6 +46,11 @@ impl App {
                 .unwrap_or_default(),
             box_look: None,
             edge_look: None,
+            menu_colors: opts
+                .menu_colors
+                .clone()
+                .unwrap_or_else(|| crate::keys::DEFAULT_MENU_COLORS.to_vec()),
+            colour_base: None,
         };
         app.view_from_doc();
         app.view.glyphs = app.glyphs;

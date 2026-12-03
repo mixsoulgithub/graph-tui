@@ -604,6 +604,9 @@ fn prefs_into(opts: &mut Options, cfg: Option<&graph_tui::keys::Config>) {
     if let Some(c) = p.text_color {
         opts.text_ink = c;
     }
+    if let Some(c) = p.menu_colors.clone() {
+        opts.menu_colors = Some(c);
+    }
     if let Some(o) = p.opener.clone() {
         opts.opener = Some(o);
     }

@@ -410,6 +410,8 @@ pub struct Options {
     pub edge_ink: Option<(u8, u8, u8)>,
     /// Default text ink (None = follow the box/edge/default bright colour)
     pub text_ink: Option<(u8, u8, u8)>,
+    /// Colours listed by the style menus (None = the built-in seven)
+    pub menu_colors: Option<Vec<(u8, u8, u8)>>,
     /// Command used to open links (None/empty = auto)
     pub opener: Option<String>,
     /// `[links]`: custom scheme -> command (lowercase scheme)
@@ -434,6 +436,7 @@ impl Default for Options {
             glyphs: crate::glyphs::Glyphs::default(),
             edge_ink: None,
             text_ink: None,
+            menu_colors: None,
             opener: None,
             links: Vec::new(),
         }
@@ -493,6 +496,8 @@ pub enum Prompt {
     /// Edit the text of a batch of boxes (as many as the selection holds)
     Text(Vec<usize>),
     Link(usize),
+    /// Colour menu `custom…`: the verb the typed colour is applied with (`nodecolor`, ...)
+    Colour(String),
 }
 
 /// One menu entry: run a verb, or descend into another level
@@ -502,6 +507,8 @@ pub enum MenuAction {
     Sub(Vec<MenuItem>),
     /// Link mode: true = confirm the link, false = cancel
     Link(bool),
+    /// Colour menu `custom…`: open the bottom line and apply the typed colour with this verb
+    Input(String),
 }
 
 #[derive(Clone, Debug)]
@@ -813,6 +820,11 @@ pub struct App {
     pub undo: History,
     /// Previewing a menu entry: no undo step, no echo
     pub previewing: bool,
+    /// Colours listed by the style menus (`[prefs] menu_colors`)
+    pub menu_colors: Vec<(u8, u8, u8)>,
+    /// Document and cursor to return to while the `custom…` colour prompt is open and the
+    /// typed value is not a colour yet
+    pub colour_base: Option<(Document, (render::Cell, render::Pick))>,
     /// Delete clipboard (one slot, session-only)
     pub clipboard: Option<Clipboard>,
     /// Digit prefix (5l = move 5 boxes)

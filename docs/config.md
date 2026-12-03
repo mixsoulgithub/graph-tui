@@ -35,6 +35,7 @@ mouse = true           # false = ignore every mouse event
 mouse_edges = true     # false = a right-drag on a box pans instead of creating an edge
 edge_color = auto      # auto (group colour) | #rrggbb (one ink for every uncoloured edge)
 text_color = auto      # auto (box/edge colour) | #rrggbb (one ink for every uncoloured text)
+menu_colors = #ffffff,#7f7f7f,#414141,#cd0000,#00cd00,#4c8ef8,#f0e442  # style menus, 0-14 entries
 opener = auto          # auto | <command> for links (usually nothing to set, see below)
 
 [links]
@@ -92,12 +93,21 @@ See [keybindings.md](keybindings.md) for the keys.
 | `render` | `unicode` / `ascii` glyphs; `ascii` also forces `^ v < >` arrowheads | `unicode` |
 | `edge_color` | `auto` (group colour) / `#rrggbb` | `auto` |
 | `text_color` | `auto` (box / edge colour, else bright) / `#rrggbb` | `auto` |
+| `menu_colors` | comma-separated `#rrggbb`, 0-14 entries; empty = no colours (only `custom…` and the tail item) | `#ffffff,#7f7f7f,#414141,#cd0000,#00cd00,#4c8ef8,#f0e442` |
 | `opener` | `auto` / a command line used to open links (usually leave it alone) | `auto` |
+
+`menu_colors` only decides which colours the style menus (`s`, `c`, right-click) list, in the given
+order and numbered `01`..`NN`. Every colour menu ends with `custom…` (type any `#rrggbb` on the
+bottom line) and the tail item `auto` (drop the element's own colour) or `none` (no fill or
+background). It does **not** touch `model`'s automatic group colours or anything stored in the
+document. Duplicates, entries that are not `#rrggbb`, and more than 14 entries are configuration
+errors.
 
 `edge_color` / `text_color` only apply when the document leaves a colour unset; a per-element
 colour in `.gtui` wins. Setting both to `#ffffff` gives a monochrome white picture, handy for
-screenshots and low-contrast terminals. In this file `#` followed by six hex digits is a **value**,
-not a comment; a comment needs any other `#` (for example `edge_color = #ffffff   # white`).
+screenshots and low-contrast terminals. In this file `#` followed by six hex digits (then a space, a comma or the end of
+the line) is a **value**, not a comment; a comment needs any other `#` (for example
+`edge_color = #ffffff   # white`, and `menu_colors = #ffffff,#000000  # white and black`).
 
 Per-document view state (`layout`, `node_labels`, `edge_labels`, zoom, centre, focus) is **not**
 here: it lives in the `.gtui` file's `view` object, so there is only one source of truth.

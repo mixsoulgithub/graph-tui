@@ -3393,13 +3393,16 @@ fn draw_point_label(
     true
 }
 
-/// Label in front of the input line (`box: ` / `text: ` / `link: `). The renderer and the
-/// real-cursor placement share it, so the cursor cannot drift by a cell in one language only.
-pub fn prompt_prefix(lang: Lang, what: &crate::app::Prompt) -> &'static str {
+/// Label in front of the input line (`box: ` / `text: ` / `link: ` / `nodecolor #`). The
+/// renderer and the real-cursor placement share it, so the cursor cannot drift by a cell in
+/// one language only.
+pub fn prompt_prefix(lang: Lang, what: &crate::app::Prompt) -> String {
     match what {
-        crate::app::Prompt::NewBox => lang.pick("框: ", "box: "),
-        crate::app::Prompt::Text(_) => lang.pick("文字: ", "text: "),
-        crate::app::Prompt::Link(_) => lang.pick("连到: ", "link: "),
+        crate::app::Prompt::NewBox => lang.pick("框: ", "box: ").to_string(),
+        crate::app::Prompt::Text(_) => lang.pick("文字: ", "text: ").to_string(),
+        crate::app::Prompt::Link(_) => lang.pick("连到: ", "link: ").to_string(),
+        // The typed value follows the `#` directly (`nodecolor #ffffff`)
+        crate::app::Prompt::Colour(verb) => format!("{verb} #"),
     }
 }
 
@@ -3693,11 +3696,11 @@ fn render_frame(
                 cell.reset();
             }
         }
-        put_plain(buf, area.x, bottom, prefix, dark_style());
+        put_plain(buf, area.x, bottom, &prefix, dark_style());
         let shown = prompt_display(typed, view.lang);
         put_plain(
             buf,
-            area.x + width(prefix) as u16,
+            area.x + width(&prefix) as u16,
             bottom,
             &shown,
             bright_plain(),

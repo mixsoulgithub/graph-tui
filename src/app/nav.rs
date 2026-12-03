@@ -86,7 +86,7 @@ impl App {
                 .take(self.view.prompt_pos)
                 .collect();
             let before = render::raw_width(&first_line);
-            let x = area.x + render::raw_width(prefix) as u16 + before as u16;
+            let x = area.x + render::raw_width(&prefix) as u16 + before as u16;
             return (x < area.x + area.width).then_some((x, status_y));
         }
         if let Some(c) = &self.view.cmd {

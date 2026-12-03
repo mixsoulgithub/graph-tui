@@ -383,6 +383,8 @@ impl App {
             KeyCode::Esc => {
                 self.view.prompt = None;
                 self.drop_note_draft();
+                // A custom colour left the picture previewed: put the menu-open one back
+                self.cancel_colour_prompt();
             }
             KeyCode::Enter => {
                 let Some((what, text)) = self.view.prompt.take() else {
@@ -480,6 +482,11 @@ impl App {
         }
         if let Some(p) = want {
             self.view.prompt_pos = p;
+        }
+        // A custom colour previews as soon as the text is a colour, and falls back to the
+        // menu-open picture otherwise; the line stays open either way
+        if matches!(self.view.prompt, Some((Prompt::Colour(_), _))) {
+            self.colour_preview();
         }
     }
 

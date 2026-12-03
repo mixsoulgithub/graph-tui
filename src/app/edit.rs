@@ -320,10 +320,16 @@ impl App {
     /// Prompt line submit: Enter and "returned from the external editor" take the same
     /// path.
     pub(super) fn submit_prompt(&mut self, what: Prompt, text: String) {
+        let recolour = matches!(what, Prompt::Colour(_));
         match what {
             Prompt::NewBox => self.cmd_new(&text),
             Prompt::Text(ids) => self.cmd_set_text(&ids, &text),
             Prompt::Link(_) => self.cmd_link(&text),
+            Prompt::Colour(verb) => self.submit_colour(&verb, &text),
+        }
+        // A rejected custom colour keeps the line open: do not drop its note
+        if recolour {
+            return;
         }
         // An edge label with no text yet: drop it instead of leaving an invisible empty
         // box.
@@ -340,6 +346,72 @@ impl App {
             first
         } else {
             String::new()
+        }
+    }
+
+    /// `custom…` in a colour menu: keep the picture from before the menu opened and put the
+    /// colour on the bottom line. Nothing is typed in advance.
+    pub(super) fn open_colour_prompt(&mut self, verb: &str) {
+        self.colour_base = Some((self.doc.clone(), (self.view.cursor, self.view.pick)));
+        self.view.note = Some(self.view.lang.pick_owned(
+            "输入 #rrggbb:合法即预览,Enter 应用,Esc 取消".to_string(),
+            "type #rrggbb: previews as soon as it is valid, Enter applies, Esc cancels".to_string(),
+        ));
+        self.open_prompt(Prompt::Colour(verb.to_string()), String::new());
+    }
+
+    /// Typed text as a colour: optional `#`, exactly six hex digits, any case.
+    fn colour_of(text: &str) -> Option<(u8, u8, u8)> {
+        crate::keys::parse_hex_color(text.trim())
+    }
+
+    /// Keep the preview in step with the typed text. A valid colour is applied to the same scope
+    /// the menu would have; anything else (including empty) shows the picture from before the
+    /// menu opened. Neither path enters undo, and neither touches cursor, pick or selection.
+    pub(super) fn colour_preview(&mut self) {
+        let Some((snapshot, _)) = self.colour_base.clone() else {
+            return;
+        };
+        let Some((Prompt::Colour(verb), text)) = self.view.prompt.clone() else {
+            return;
+        };
+        self.doc = snapshot;
+        if let Some(c) = Self::colour_of(&text) {
+            self.previewing = true;
+            self.cmd_apply(&format!("{verb} #{:02x}{:02x}{:02x}", c.0, c.1, c.2));
+            self.previewing = false;
+        }
+    }
+
+    /// Enter on a custom colour: valid = one undo step, invalid = restore and keep typing.
+    pub(super) fn submit_colour(&mut self, verb: &str, text: &str) {
+        let Some((snapshot, _)) = self.colour_base.clone() else {
+            return;
+        };
+        let Some(c) = Self::colour_of(text) else {
+            self.doc = snapshot;
+            self.view.prompt = Some((Prompt::Colour(verb.to_string()), text.to_string()));
+            self.view.prompt_pos = text.chars().count();
+            self.view.note = Some(self.view.lang.pick_owned(
+                "自定义颜色需要 #rrggbb".to_string(),
+                "custom color needs #rrggbb".to_string(),
+            ));
+            return;
+        };
+        self.doc = snapshot;
+        self.colour_base = None;
+        self.view.note = None;
+        self.cmd_apply(&format!("{verb} #{:02x}{:02x}{:02x}", c.0, c.1, c.2));
+    }
+
+    /// Abandon a custom colour: the picture returns to before the menu opened.
+    pub(super) fn cancel_colour_prompt(&mut self) {
+        if let Some((snapshot, (cursor, pick))) = self.colour_base.take() {
+            self.doc = snapshot;
+            self.view.cursor = cursor;
+            self.view.pick = pick;
+            self.refresh_pick();
+            self.view.note = None;
         }
     }
 
