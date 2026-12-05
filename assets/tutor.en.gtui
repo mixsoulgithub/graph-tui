@@ -898,7 +898,7 @@
     },
     {
       "id": "tt_inline",
-      "text": "inline markup (graph-tui)\n**bold** *italic* ~~strike~~ <u>underline</u> <dim>dim</dim>\n<fg=#ff8800>foreground</fg> <bg=#223388>background</bg>\n<fg=#66dd66>nested <u>underline</u></fg> link: [example](https://example.com)\nliteral \\<u> and \\<|new box|>",
+      "text": "inline markup (graph-tui)\n**bold** *italic* ~~strike~~ <u>underline</u> <span style=\"opacity:0.5\">dim</span>\n<span style=\"color:#ff8800\">foreground</span> <span style=\"background-color:#223388\">background</span>\n<span style=\"color:#66dd66\">nested <u>underline</u></span> link: [example](https://example.com)\nliteral &lt;u> and \\<|new box|>",
       "at": [-106, 79],
       "box": "st_inline",
       "color": null,

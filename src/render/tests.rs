@@ -4674,7 +4674,7 @@ fn inline_style_applied_to_cells() {
         vec![bx("b1", (0, 0), (40, 3), BoxStyle::Rounded)],
         vec![txt(
             "t1",
-            "~~a~~ <u>b</u> <dim>c</dim> <fg=#ff0000>d</fg> <bg=#001122>e</bg>",
+            "~~a~~ <u>b</u> <span style=\"opacity:0.5\">c</span> <span style=\"color:#ff0000\">d</span> <span style=\"background-color:#001122\">e</span>",
             (1, 1),
             "b1",
         )],
@@ -4698,11 +4698,11 @@ fn inline_style_applied_to_cells() {
         "<u> 下划线"
     );
     assert_eq!(cell(4).symbol(), "c");
-    assert!(cell(4).modifier.contains(Modifier::DIM), "<dim>");
+    assert!(cell(4).modifier.contains(Modifier::DIM), "opacity < 1 变暗");
     assert_eq!(cell(6).symbol(), "d");
-    assert_eq!(cell(6).fg, Color::Rgb(255, 0, 0), "<fg>");
+    assert_eq!(cell(6).fg, Color::Rgb(255, 0, 0), "color");
     assert_eq!(cell(8).symbol(), "e");
-    assert_eq!(cell(8).bg, Color::Rgb(0, 17, 34), "<bg>");
+    assert_eq!(cell(8).bg, Color::Rgb(0, 17, 34), "background-color");
     // Search hits switch to a fill (like nvim's Search) and beat inline foreground and fill.
     view.hits = vec![0];
     // Cursor off the hit box: blue fill; on it: orange.
@@ -4818,6 +4818,34 @@ fn search_hit_paints_matched_glyphs_only() {
     assert_eq!(buf2[(x, y)].bg, blue, "b1 不再当前 -> 蓝");
 }
 
+/// The status line shows a node name as plain text: inline markup belongs on the picture
+#[test]
+fn status_line_shows_plain_names() {
+    let d = doc_of(
+        vec![grp("g0", "线", (200, 200, 200))],
+        vec![lyr("", 0)],
+        vec![bx("b1", (0, 0), (30, 3), BoxStyle::Rounded)],
+        vec![txt(
+            "t1",
+            "**bold** <span style=\"color:#ff0000\">red</span>",
+            (1, 1),
+            "b1",
+        )],
+        vec![],
+    );
+    let area = Rect::new(0, 0, 80, 12);
+    let mut buf = Buffer::empty(area);
+    let mut view = View::default();
+    view.pick = Pick::Box(0);
+    render(&mut buf, area, &d, &view);
+    let rows: String = (area.height.saturating_sub(2)..area.height)
+        .flat_map(|y| (0..area.width).map(move |x| (x, y)))
+        .flat_map(|(x, y)| buf[(x, y)].symbol().chars())
+        .collect();
+    assert!(rows.contains("bold red"), "名字该是纯文字:{rows}");
+    assert!(!rows.contains("span"), "状态行不该出现标签:{rows}");
+}
+
 /// Wide glyphs with inline style: the continuation cell is kept and colours stay continuous.
 #[test]
 fn wide_glyph_with_inline_style_kept() {
@@ -4825,7 +4853,12 @@ fn wide_glyph_with_inline_style_kept() {
         vec![grp("g0", "线", (200, 200, 200))],
         vec![lyr("", 0)],
         vec![bx("b1", (0, 0), (20, 3), BoxStyle::Rounded)],
-        vec![txt("t1", "<fg=#ff0000>一二三</fg>", (1, 1), "b1")],
+        vec![txt(
+            "t1",
+            "<span style=\"color:#ff0000\">一二三</span>",
+            (1, 1),
+            "b1",
+        )],
         vec![],
     );
     let area = Rect::new(0, 0, 40, 10);

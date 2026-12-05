@@ -1,10 +1,16 @@
-//! Inline styles inside labels (GTUI inline markup v1):
+//! Inline styles inside labels: Markdown where it can say it, HTML where it cannot.
 //!
-//! - `**bold**` / `*italic*` / `~~strikethrough~~` / `[text](target)`;
-//! - `<u>` underline, `<dim>` dim, `<fg=#rrggbb>` / `<bg=#rrggbb>` foreground/background,
-//!   closed with `</u>` `</dim>` `</fg>` `</bg>`; `#rrggbb` may also be written `default`;
+//! - Markdown: `**bold**` / `*italic*` / `~~strikethrough~~` / `[text](target)`;
+//! - HTML inline elements: `<b>`, `<i>`, `<u>`, `<s>`, and `<span style="...">` closed with
+//!   `</b>` `</i>` `</u>` `</s>` `</span>`. The `style` attribute takes CSS declarations
+//!   (`;`-separated): `color` / `background-color` (or `background`), `opacity: 0<v<1` for
+//!   dim, `font-weight: bold|normal`, `font-style: italic|normal`,
+//!   `text-decoration: underline|line-through|none`;
+//! - colour values: `#rrggbb`, `#rgb`, the 16 CSS basic names, `inherit` (back to the
+//!   inherited colour) and `transparent` (no background);
 //! - markup takes no display width: layout, align, wide glyphs and search are unaffected;
-//! - unknown and unclosed tags are plain text; `<` is escaped as `\<`.
+//! - unknown and unclosed tags are plain text; `<` is written `\<` (Markdown escape) or
+//!   `&lt;`, and `&gt;` / `&amp;` decode too.
 //!
 //! Input lines (command line / search / prompt line) bypass this: they are raw text.
 
@@ -83,73 +89,221 @@ pub fn parse(s: &str) -> Vec<Span> {
 
 /// Inline tag
 enum Tag {
-    /// Open: the name recorded on the stack plus its effect
-    Open(String, Kind),
+    /// Open: the name recorded on the stack plus the style it switches on
+    Open(String, Patch),
     /// Close: the name
     Close(String),
 }
 
-/// Tag effect
-enum Kind {
-    Underline,
-    Dim,
-    Fg(Option<Color>),
-    Bg(Option<Color>),
+/// The declarations of one open tag: what they override, add and clear
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Patch {
+    /// Some(None) = back to the inherited colour
+    fg: Option<Option<Color>>,
+    bg: Option<Option<Color>>,
+    set: Modifier,
+    clear: Modifier,
 }
 
-impl Kind {
+impl Patch {
     fn apply(&self, mut st: State) -> State {
-        match self {
-            Kind::Underline => st.modifiers |= Modifier::UNDERLINED,
-            Kind::Dim => st.modifiers |= Modifier::DIM,
-            Kind::Fg(c) => st.fg = *c,
-            Kind::Bg(c) => st.bg = *c,
+        if let Some(fg) = self.fg {
+            st.fg = fg;
         }
+        if let Some(bg) = self.bg {
+            st.bg = bg;
+        }
+        st.modifiers = (st.modifiers | self.set) & !self.clear;
         st
     }
+}
+
+/// CSS colour value: `#rrggbb`, `#rgb`, a CSS basic name, `inherit` (Some(None)) or
+/// `transparent` (also Some(None): the inherited background shows again)
+fn css_color(v: &str) -> Option<Option<Color>> {
+    let v = v.trim();
+    if v.eq_ignore_ascii_case("inherit") || v.eq_ignore_ascii_case("transparent") {
+        return Some(None);
+    }
+    if let Some(hex) = v.strip_prefix('#') {
+        if !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        let byte = |k: usize| u8::from_str_radix(&hex[k..k + 2], 16).ok();
+        return match hex.len() {
+            6 => Some(Some(Color::Rgb(byte(0)?, byte(2)?, byte(4)?))),
+            3 => {
+                let nib = |k: usize| u8::from_str_radix(&hex[k..k + 1], 16).ok().map(|n| n * 17);
+                Some(Some(Color::Rgb(nib(0)?, nib(1)?, nib(2)?)))
+            }
+            _ => None,
+        };
+    }
+    let rgb = match v.to_ascii_lowercase().as_str() {
+        "black" => (0x00, 0x00, 0x00),
+        "silver" => (0xc0, 0xc0, 0xc0),
+        "gray" | "grey" => (0x80, 0x80, 0x80),
+        "white" => (0xff, 0xff, 0xff),
+        "maroon" => (0x80, 0x00, 0x00),
+        "red" => (0xff, 0x00, 0x00),
+        "purple" => (0x80, 0x00, 0x80),
+        "fuchsia" | "magenta" => (0xff, 0x00, 0xff),
+        "green" => (0x00, 0x80, 0x00),
+        "lime" => (0x00, 0xff, 0x00),
+        "olive" => (0x80, 0x80, 0x00),
+        "yellow" => (0xff, 0xff, 0x00),
+        "navy" => (0x00, 0x00, 0x80),
+        "blue" => (0x00, 0x00, 0xff),
+        "teal" => (0x00, 0x80, 0x80),
+        "aqua" | "cyan" => (0x00, 0xff, 0xff),
+        _ => return None,
+    };
+    Some(Some(Color::Rgb(rgb.0, rgb.1, rgb.2)))
+}
+
+/// The `style` attribute of an open tag (empty when absent). Attributes are
+/// `name="value"` / `name='value'` / bare `name=value`; everything but `style` is ignored,
+/// as CSS would ignore what a terminal cannot render
+fn style_attr(attrs: &str) -> String {
+    let mut out = String::new();
+    let mut rest = attrs.trim();
+    while !rest.is_empty() {
+        let Some((name, tail)) = rest.split_once('=') else {
+            break;
+        };
+        let name = name.trim();
+        let tail = tail.trim_start();
+        let (value, tail) = if let Some(r) = tail.strip_prefix('"') {
+            let Some((v, t)) = r.split_once('"') else {
+                break;
+            };
+            (v, t)
+        } else if let Some(r) = tail.strip_prefix('\'') {
+            let Some((v, t)) = r.split_once('\'') else {
+                break;
+            };
+            (v, t)
+        } else {
+            match tail.split_once(char::is_whitespace) {
+                Some((v, t)) => (v, t),
+                None => (tail, ""),
+            }
+        };
+        if name.eq_ignore_ascii_case("style") {
+            out.push_str(value);
+            out.push(';');
+        }
+        rest = tail.trim_start();
+    }
+    out
+}
+
+/// Declarations of a `style` attribute. Unknown properties are dropped (CSS behaviour,
+/// and a terminal cannot draw them anyway)
+fn style_patch(css: &str) -> Patch {
+    let mut p = Patch::default();
+    for decl in css.split(';') {
+        let Some((prop, value)) = decl.split_once(':') else {
+            continue;
+        };
+        let value = value.trim();
+        match prop.trim().to_ascii_lowercase().as_str() {
+            "color" => {
+                if let Some(c) = css_color(value) {
+                    p.fg = Some(c);
+                }
+            }
+            "background-color" | "background" => {
+                if let Some(c) = css_color(value) {
+                    p.bg = Some(c);
+                }
+            }
+            "opacity" => {
+                if let Ok(f) = value.parse::<f64>() {
+                    if f < 1.0 {
+                        p.set |= Modifier::DIM;
+                    } else {
+                        p.clear |= Modifier::DIM;
+                    }
+                }
+            }
+            "font-weight" => match value.to_ascii_lowercase().as_str() {
+                "bold" => p.set |= Modifier::BOLD,
+                "normal" => p.clear |= Modifier::BOLD,
+                _ => {}
+            },
+            "font-style" => match value.to_ascii_lowercase().as_str() {
+                "italic" => p.set |= Modifier::ITALIC,
+                "normal" => p.clear |= Modifier::ITALIC,
+                _ => {}
+            },
+            "text-decoration" | "text-decoration-line" => {
+                match value.to_ascii_lowercase().as_str() {
+                    "underline" => p.set |= Modifier::UNDERLINED,
+                    "line-through" => p.set |= Modifier::CROSSED_OUT,
+                    "none" => p.clear |= Modifier::UNDERLINED | Modifier::CROSSED_OUT,
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+    }
+    p
 }
 
 /// Recognise a whitelisted tag at `<`: returns (tag, next position). Unknown and
 /// unclosed tags are plain text
 fn tag_at(chars: &[char], i: usize) -> Option<(Tag, usize)> {
-    let close = (i + 1..(i + 40).min(chars.len())).find(|&k| chars[k] == '>')?;
-    let raw: String = chars[i + 1..close].iter().collect::<String>();
-    let raw = raw.trim().to_ascii_lowercase();
-    let (shut, body) = match raw.strip_prefix('/') {
-        Some(rest) => (true, rest.trim().to_string()),
-        None => (false, raw.clone()),
-    };
-    let color = |v: &str| -> Option<Option<Color>> {
-        if v.eq_ignore_ascii_case("default") {
-            return Some(None);
-        }
-        let hex = v.strip_prefix('#')?;
-        if hex.len() != 6 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
-            return None;
-        }
-        let b = |k: usize| u8::from_str_radix(&hex[k..k + 2], 16).ok();
-        Some(Some(Color::Rgb(b(0)?, b(2)?, b(4)?)))
-    };
-    // a close tag only needs its name to match
-    if shut {
-        return match body.as_str() {
-            "u" | "dim" | "fg" | "bg" => Some((Tag::Close(body), close + 1)),
+    let limit = (i + 200).min(chars.len());
+    let close = (i + 1..limit).find(|&k| chars[k] == '>')?;
+    if chars[i + 1..close].contains(&'<') {
+        return None;
+    }
+    let body: String = chars[i + 1..close].iter().collect::<String>();
+    let body = body.trim().to_ascii_lowercase();
+    if let Some(rest) = body.strip_prefix('/') {
+        let name = rest.trim();
+        return match name {
+            "b" | "i" | "u" | "s" | "span" => Some((Tag::Close(name.to_string()), close + 1)),
             _ => None,
         };
     }
-    let (key, kind) = match body.as_str() {
-        "u" => ("u", Kind::Underline),
-        "dim" => ("dim", Kind::Dim),
-        _ => {
-            let (k, v) = body.split_once('=')?;
-            match k.trim() {
-                "fg" => ("fg", Kind::Fg(color(v.trim())?)),
-                "bg" => ("bg", Kind::Bg(color(v.trim())?)),
-                _ => return None,
-            }
-        }
+    let (name, attrs) = match body.split_once(char::is_whitespace) {
+        Some((n, a)) => (n, a.trim()),
+        None => (body.as_str(), ""),
     };
-    Some((Tag::Open(key.to_string(), kind), close + 1))
+    let patch = match name {
+        "b" => Patch {
+            set: Modifier::BOLD,
+            ..Patch::default()
+        },
+        "i" => Patch {
+            set: Modifier::ITALIC,
+            ..Patch::default()
+        },
+        "u" => Patch {
+            set: Modifier::UNDERLINED,
+            ..Patch::default()
+        },
+        "s" => Patch {
+            set: Modifier::CROSSED_OUT,
+            ..Patch::default()
+        },
+        "span" => style_patch(&style_attr(attrs)),
+        _ => return None,
+    };
+    Some((Tag::Open(name.to_string(), patch), close + 1))
+}
+
+/// HTML entity at `&`: `&lt;`, `&gt;`, `&amp;`
+fn entity_at(chars: &[char], i: usize) -> Option<(char, usize)> {
+    let rest: String = chars[i..(i + 5).min(chars.len())].iter().collect();
+    for (ent, ch) in [("&lt;", '<'), ("&gt;", '>'), ("&amp;", '&')] {
+        if rest.starts_with(ent) {
+            return Some((ch, i + ent.chars().count()));
+        }
+    }
+    None
 }
 
 /// Is there a matching `</name>` further on? Without one the open tag is plain text
@@ -182,11 +336,19 @@ fn parse_inner(chars: &[char], links: bool, state: State) -> Vec<Span> {
             i += 2;
             continue;
         }
+        // HTML entities for literal `<`, `>` and `&`
+        if chars[i] == '&' {
+            if let Some((ch, next)) = entity_at(chars, i) {
+                cur.text.push(ch);
+                i = next;
+                continue;
+            }
+        }
         // inline tag
         if chars[i] == '<' {
             if let Some((tag, next)) = tag_at(chars, i) {
                 match tag {
-                    Tag::Open(name, kind) => {
+                    Tag::Open(name, patch) => {
                         // an unclosed tag is plain text and swallows nothing
                         if !has_close(chars, next, &name) {
                             cur.text.extend(chars[i..next].iter());
@@ -202,7 +364,7 @@ fn parse_inner(chars: &[char], links: bool, state: State) -> Vec<Span> {
                                 modifiers: cur.modifiers,
                             },
                         ));
-                        let st = kind.apply(State {
+                        let st = patch.apply(State {
                             fg: cur.fg,
                             bg: cur.bg,
                             modifiers: cur.modifiers,
@@ -731,71 +893,113 @@ mod tests {
     fn strike_underline_and_dim() {
         assert_eq!(mods("~~x~~"), vec![Modifier::CROSSED_OUT]);
         assert_eq!(mods("<u>x</u>"), vec![Modifier::UNDERLINED]);
-        assert_eq!(mods("<dim>x</dim>"), vec![Modifier::DIM]);
+        assert_eq!(
+            mods("<span style=\"opacity:0.5\">x</span>"),
+            vec![Modifier::DIM]
+        );
         assert_eq!(
             mods("<u>~~x~~</u>"),
             vec![Modifier::UNDERLINED | Modifier::CROSSED_OUT],
             "标签可以叠加"
         );
+        // The HTML elements mirror the Markdown markers
+        assert_eq!(mods("<b>x</b>"), vec![Modifier::BOLD]);
+        assert_eq!(mods("<i>x</i>"), vec![Modifier::ITALIC]);
+        assert_eq!(mods("<s>x</s>"), vec![Modifier::CROSSED_OUT]);
         assert_eq!(plain("a<u>b</u>c"), "abc");
         assert_eq!(plain_width("<u>中文</u>"), 4);
+        // A span with no declarations takes no width either
+        assert_eq!(plain_width("<span>ab</span>"), 2);
     }
 
     #[test]
-    fn color_tags() {
-        let sp = parse("<fg=#ff0000>红</fg><bg=#001122>底</bg>");
+    fn html_span_colours() {
+        let sp = parse(
+            "<span style=\"color:#ff0000\">红</span><span style=\"background-color:#001122\">底</span>",
+        );
         assert_eq!(sp[0].fg, Some(Color::Rgb(255, 0, 0)));
         assert_eq!(sp[0].bg, None);
         assert_eq!(sp[1].fg, None);
         assert_eq!(sp[1].bg, Some(Color::Rgb(0, 17, 34)));
-        // default resets to the default (earlier colour no longer applies)
-        let sp = parse("<fg=#ff0000>a<fg=default>b</fg>c</fg>");
+        // several declarations in one attribute, short hex and a CSS name
+        let sp = parse("<span style=\"color: #f00; background: blue\">x</span>");
+        assert_eq!(sp[0].fg, Some(Color::Rgb(255, 0, 0)));
+        assert_eq!(sp[0].bg, Some(Color::Rgb(0, 0, 255)));
+        // inherits goes back to the outer colour; closing the inner span does too
+        let sp =
+            parse("<span style=\"color:#ff0000\">a<span style=\"color:inherit\">b</span>c</span>");
         let by = |t: &str| sp.iter().find(|x| x.text == t).expect("有这一段").clone();
         assert_eq!(by("a").fg, Some(Color::Rgb(255, 0, 0)));
-        assert_eq!(by("b").fg, None, "<fg=default> 把颜色还回去");
+        assert_eq!(by("b").fg, None, "color:inherit 把颜色还回去");
         assert_eq!(by("c").fg, Some(Color::Rgb(255, 0, 0)), "关掉内层回到外层");
-        // only #rrggbb and default are accepted
-        for bad in [
-            "<fg=red>x</fg>",
-            "<fg=#f00>x</fg>",
-            "<fg=#ff00zz>x</fg>",
-            "<fg=>x</fg>",
-            "<color=#ff0000>x</color>",
+        // font-weight / font-style / text-decoration carry the Markdown meanings
+        let sp = parse(
+            "<span style=\"font-weight:bold; font-style:italic; text-decoration:line-through\">x</span>",
+        );
+        assert_eq!(
+            sp[0].modifiers,
+            Modifier::BOLD | Modifier::ITALIC | Modifier::CROSSED_OUT
+        );
+        let sp = parse("<span style=\"text-decoration:underline\">x</span>");
+        assert_eq!(sp[0].modifiers, Modifier::UNDERLINED);
+        // Unknown properties are ignored, the rest of the tag still applies
+        let sp = parse("<span style=\"font-family: monospace; color: red\">x</span>");
+        assert_eq!(sp[0].fg, Some(Color::Rgb(255, 0, 0)));
+        // A value that is not a colour leaves the inherited one alone
+        let sp = parse("<span style=\"color: notacolour\">x</span>");
+        assert_eq!(sp[0].fg, None);
+        // Quote style does not matter, attributes other than style are ignored
+        let sp = parse("<span class=\"x\" style='color:#00ff00'>x</span>");
+        assert_eq!(sp[0].fg, Some(Color::Rgb(0, 255, 0)));
+    }
+
+    #[test]
+    fn old_gtui_tags_are_plain_text_now() {
+        for raw in [
+            "<fg=#ff0000>x</fg>",
+            "<bg=#001122>x</bg>",
+            "<dim>x</dim>",
+            "<color=red>x</color>",
         ] {
-            assert!(
-                parse(bad).iter().all(|x| x.fg.is_none()),
-                "{bad} 不该被当成颜色标签"
-            );
-            assert_eq!(plain(bad), bad, "整段按普通文字:{bad}");
+            assert_eq!(plain(raw), raw, "整段按普通文字:{raw}");
         }
     }
 
     #[test]
     fn unknown_unclosed_crossed_and_escaped() {
         // unknown tags are text
-        assert_eq!(plain("<b>x</b>"), "<b>x</b>");
+        assert_eq!(
+            plain("<blockquote>x</blockquote>"),
+            "<blockquote>x</blockquote>"
+        );
         assert_eq!(plain("<|new box|>"), "<|new box|>");
         // unclosed tags swallow nothing
         assert_eq!(plain("<u>x"), "<u>x");
-        assert_eq!(plain("a<fg=#ff0000>b"), "a<fg=#ff0000>b");
+        assert_eq!(
+            plain("a<span style=\"color:#ff0000\">b"),
+            "a<span style=\"color:#ff0000\">b"
+        );
         // crossing does not parse: the second close is text, the first still applies
-        let sp = parse("<u>a<dim>b</u>");
-        assert_eq!(plain("<u>a<dim>b</u>"), "a<dim>b");
-        assert_eq!(sp.len(), 1, "没闭合的 <dim> 只是文字,不切段");
-        assert_eq!(sp[0].text, "a<dim>b");
+        let sp = parse("<u>a<i>b</u>");
+        assert_eq!(plain("<u>a<i>b</u>"), "a<i>b");
+        assert_eq!(sp.len(), 1, "没闭合的 <i> 只是文字,不切段");
+        assert_eq!(sp[0].text, "a<i>b");
         assert_eq!(sp[0].modifiers, Modifier::UNDERLINED);
-        // escaping
+        // escaping: Markdown backslash and HTML entities
         assert_eq!(plain("\\<u>x\\</u>"), "<u>x</u>");
         assert_eq!(parse("\\<u>").len(), 1);
         assert!(parse("\\<u>x</u>")[0].modifiers.is_empty());
+        assert_eq!(plain("&lt;u>x"), "<u>x");
+        assert_eq!(plain("a &amp; b &gt; c"), "a & b > c");
+        assert_eq!(plain("&nbsp;"), "&nbsp;", "unknown entities stay");
         // an unclosed ~~ is plain text
         assert_eq!(plain("~~x"), "~~x");
     }
 
     #[test]
     fn tags_and_links_mixed() {
-        // link nested in a tag: the link text carries the inline colour
-        let sp = parse("<fg=#ff0000>[a](https://x)</fg>");
+        // link nested in a span: the link text carries the inline colour
+        let sp = parse("<span style=\"color:#ff0000\">[a](https://x)</span>");
         assert_eq!(sp[0].link.as_deref(), Some("https://x"));
         assert_eq!(sp[0].fg, Some(Color::Rgb(255, 0, 0)));
         // tag nested in a link
@@ -807,7 +1011,7 @@ mod tests {
 
     #[test]
     fn overlay_beats_inline_color() {
-        let sp = parse("<fg=#ff0000>红</fg>")[0].clone();
+        let sp = parse("<span style=\"color:#ff0000\">红</span>")[0].clone();
         let base = Style::default().fg(Color::Rgb(1, 2, 3));
         let plain_st = style_of(base, &sp, &TextOverlay::default());
         assert_eq!(plain_st.fg, Some(Color::Rgb(255, 0, 0)), "内联颜色盖基准");

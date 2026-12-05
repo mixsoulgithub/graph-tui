@@ -210,10 +210,14 @@ fn inline(text: &str) -> String {
     out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Inline style tags the app understands (`<u>`, `<dim>`, `<fg=#rrggbb>`, ...)
+/// Inline HTML tags the app understands (`<u>`, `<b>`, `<span style=...>`, ...)
 fn is_style_tag(body: &str) -> bool {
-    let tag = body.trim_start_matches('/');
-    matches!(tag, "u" | "dim") || tag.starts_with("fg=") || tag.starts_with("bg=")
+    let tag = body.trim_start_matches('/').trim();
+    let name = tag.split_whitespace().next().unwrap_or("");
+    matches!(
+        name.to_ascii_lowercase().as_str(),
+        "b" | "i" | "u" | "s" | "span"
+    )
 }
 
 fn find(chars: &[char], from: usize, want: char) -> Option<usize> {

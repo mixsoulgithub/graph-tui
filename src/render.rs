@@ -3508,12 +3508,15 @@ fn render_frame(
         },
         p => p,
     };
+    // The status line shows names as plain text: inline markup belongs on the picture, and a
+    // tag cut by the left truncation would otherwise show up literally
+    let name_of = |i: usize| text::plain(label_of(doc, i));
     let mut left = match pick {
-        Pick::Box(c) => label_of(doc, c).to_string(),
+        Pick::Box(c) => name_of(c),
         Pick::Edge(e) => {
             let (a, b) = doc
                 .edge_ends(e)
-                .map(|(a, b)| (label_of(doc, a).to_string(), label_of(doc, b).to_string()))
+                .map(|(a, b)| (name_of(a), name_of(b)))
                 .unwrap_or_default();
             view.lang
                 .pick_owned(format!("边 {a} → {b}"), format!("edge {a} → {b}"))
@@ -3547,7 +3550,7 @@ fn render_frame(
         left = format!(
             "{left}   {}{}",
             view.lang.pick("隔离 ", "isolate "),
-            label_of(doc, n)
+            name_of(n)
         );
     }
     // Style menu: which elements to change + current property/value
@@ -3672,7 +3675,7 @@ fn render_frame(
             } else {
                 ""
             };
-            let name = label_of(doc, cur);
+            let name = text::plain(label_of(doc, cur));
             view.lang.pick_owned(
                 format!("{} 处匹配:{}{more}", view.hits.len(), name),
                 format!("{} match(es): {}{more}", view.hits.len(), name),

@@ -104,7 +104,7 @@ fn run(args: &[&str]) -> (String, String) {
 fn inline_styles_emit_sgr() {
     use graph_tui::model::BoxStyle;
     let mut d = doc();
-    d.texts[0].text = "**b** <dim>d</dim> *i* <u>u</u> ~~s~~".into();
+    d.texts[0].text = "**b** <span style=\"opacity:0.5\">d</span> *i* <u>u</u> ~~s~~".into();
     // Make the text wide enough not to be clipped by the box
     d.boxes[0].size = (40, 3);
     d.boxes[0].style = BoxStyle::Rounded;
