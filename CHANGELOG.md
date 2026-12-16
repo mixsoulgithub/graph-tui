@@ -4,6 +4,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), version
 [semantic versioning](https://semver.org/spec/v2.0.0.html). The `.gtui` format version
 (`"version"`, 11 now) and the crate version are independent; see "Version numbers" in the README.
 
+## [0.23.0] - 2026-12-17
+
+### Changed
+
+- inline markup is Markdown plus HTML, not GTUI tags (text)
+
 ## [0.22.0] - 2026-12-04
 
 ### Changed
@@ -992,6 +998,7 @@ First release.
 - No per-graph `.cfg` override layer: startup state comes from the command line (`--layout` /
   `--at` ...) or from the document's own `view`.
 
+[0.23.0]: https://github.com/mixsoulgithub/graph-tui/releases/tag/v0.23.0
 [0.22.0]: https://github.com/mixsoulgithub/graph-tui/releases/tag/v0.22.0
 [0.21.0]: https://github.com/mixsoulgithub/graph-tui/releases/tag/v0.21.0
 [0.20.0]: https://github.com/mixsoulgithub/graph-tui/releases/tag/v0.20.0
